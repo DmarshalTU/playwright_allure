@@ -1,22 +1,18 @@
+# runside:kit=playwright-allure
 name: Playwright + Allure
-
-# Runs once a day (06:00 UTC) or manually.
-# No push/PR triggers — use Actions → Run workflow for on-demand / multi-branch runs.
 on:
-  schedule:
-    - cron: "0 6 * * *"
   workflow_dispatch:
     inputs:
       branches:
-        description: "Comma-separated branches to test (e.g. main,develop,feature/login)"
+        description: Comma-separated branches to test (e.g. main,develop,feature/login)
         required: true
-        default: "main"
         type: string
+        default: main
       suite:
-        description: "Which suite to run"
+        description: Which suite to run
         required: true
-        default: "all"
         type: choice
+        default: all
         options:
           - all
           - smoke
@@ -25,49 +21,45 @@ on:
           - docs
           - custom
       grep:
-        description: "Custom Playwright grep (when suite=custom), e.g. @login|@api"
+        description: Custom Playwright grep (when suite=custom), e.g. @login|@api
         required: false
-        default: ""
         type: string
+        default: ""
       project:
-        description: "Browser project"
+        description: Browser project
         required: true
-        default: "chromium"
         type: choice
+        default: chromium
         options:
           - chromium
           - firefox
           - webkit
           - all
       shards:
-        description: "Parallel shards per branch (bulk runs)"
+        description: Parallel shards per branch (bulk runs)
         required: true
-        default: "2"
         type: choice
+        default: "2"
         options:
           - "1"
           - "2"
           - "3"
           - "4"
       include_demo_fail:
-        description: "Include intentional @demo-fail showcase test"
+        description: Include intentional @demo-fail showcase test
         required: true
-        default: false
         type: boolean
-
+        default: false
 concurrency:
   group: playwright-${{ github.workflow }}-${{ github.event_name }}-${{ github.run_id }}
   cancel-in-progress: false
-
 permissions:
   contents: read
   pages: write
   id-token: write
   actions: read
-
 env:
   FORCE_COLOR: 1
-
 jobs:
   prepare:
     name: Prepare run matrix
@@ -157,7 +149,6 @@ jobs:
           print(f"pages_branch={branches[0]['branch_safe']}")
           print(f"branches_raw={branches_raw}")
           PY
-
       - name: Write run plan summary
         run: |
           {
@@ -173,9 +164,8 @@ jobs:
             echo "| Include @demo-fail | \`${{ steps.matrix.outputs.include_demo_fail }}\` |"
             echo "| Publish GitHub Pages | \`${{ steps.matrix.outputs.publish_pages }}\` (first branch report) |"
           } >> "$GITHUB_STEP_SUMMARY"
-
   test:
-    name: "${{ matrix.branch }} · shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }}"
+    name: ${{ matrix.branch }} · shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: prepare
@@ -183,22 +173,18 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJson(needs.prepare.outputs.test_matrix) }}
-
     steps:
       - name: Checkout branch ${{ matrix.branch }}
         uses: actions/checkout@v4
         with:
           ref: ${{ matrix.branch }}
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
-
       - name: Install dependencies
         run: npm ci
-
       - name: Install Playwright browsers
         run: |
           if [ "${{ needs.prepare.outputs.project }}" = "all" ]; then
@@ -206,14 +192,12 @@ jobs:
           else
             npx playwright install --with-deps ${{ needs.prepare.outputs.project }}
           fi
-
       - name: Run Playwright tests
         id: run_tests
         continue-on-error: true
         env:
           CI: true
           ALLURE_LABEL_branch: ${{ matrix.branch }}
-          # Prefer repo secrets; fall back to public demo values for this starter.
           TEST_USERNAME: ${{ secrets.TEST_USERNAME != '' && secrets.TEST_USERNAME || 'tomsmith' }}
           TEST_PASSWORD: ${{ secrets.TEST_PASSWORD != '' && secrets.TEST_PASSWORD || 'SuperSecretPassword!' }}
           API_KEY: ${{ secrets.API_KEY != '' && secrets.API_KEY || 'demo-api-key' }}
@@ -238,7 +222,6 @@ jobs:
 
           echo "Branch=${{ matrix.branch }} Running: npx playwright ${ARGS[*]}"
           npx playwright "${ARGS[@]}"
-
       - name: Upload Allure results (branch + shard)
         if: always()
         uses: actions/upload-artifact@v4
@@ -247,7 +230,6 @@ jobs:
           path: allure-results/
           if-no-files-found: warn
           retention-days: 14
-
       - name: Upload Playwright HTML report (branch + shard)
         if: always()
         uses: actions/upload-artifact@v4
@@ -256,41 +238,36 @@ jobs:
           path: playwright-report/
           if-no-files-found: ignore
           retention-days: 7
-
       - name: Fail job if tests failed
         if: steps.run_tests.outcome == 'failure'
         run: exit 1
-
   report:
-    name: "Allure · ${{ matrix.branch }}"
+    name: Allure · ${{ matrix.branch }}
     runs-on: ubuntu-latest
-    needs: [prepare, test]
+    needs:
+      - prepare
+      - test
     if: always() && needs.test.result != 'cancelled'
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJson(needs.prepare.outputs.report_matrix) }}
-
     steps:
       - name: Checkout (report tooling from workflow branch)
         uses: actions/checkout@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
-
       - name: Install dependencies
         run: npm ci
-
       - name: Download Allure results for branch
         uses: actions/download-artifact@v4
         with:
           pattern: allure-results-${{ matrix.branch_safe }}-*
           path: allure-results-merged
           merge-multiple: true
-
       - name: Normalize results folder
         run: |
           set -euo pipefail
@@ -303,19 +280,16 @@ jobs:
           if [ "$count" -eq 0 ]; then
             echo "::warning::No Allure result files found for ${{ matrix.branch }}"
           fi
-
       - name: Generate Allure report
         run: |
           rm -rf allure-report
           npx allure generate ./allure-results --output ./allure-report --name "Allure · ${{ matrix.branch }}"
-
       - name: Upload Allure report artifact
         uses: actions/upload-artifact@v4
         with:
           name: allure-report-${{ matrix.branch_safe }}
           path: allure-report/
           retention-days: 30
-
       - name: Write artifact tips to summary
         run: |
           {
@@ -331,37 +305,32 @@ jobs:
             echo "| Project | \`${{ needs.prepare.outputs.project }}\` |"
             echo "| Tests job | \`${{ needs.test.result }}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
-
   pages:
     name: Publish Pages
     runs-on: ubuntu-latest
-    needs: [prepare, report]
-    # Optional: Hub uses artifacts, not Pages. Don't fail the workflow if Pages isn't enabled.
+    needs:
+      - prepare
+      - report
     continue-on-error: true
     if: always() && needs.prepare.outputs.publish_pages == 'true' && needs.report.result == 'success'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-
     steps:
       - name: Download primary branch Allure report
         uses: actions/download-artifact@v4
         with:
           name: allure-report-${{ needs.prepare.outputs.pages_branch }}
           path: allure-report
-
       - name: Setup Pages
         uses: actions/configure-pages@v5
-
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: allure-report
-
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-
       - name: Link live report in summary
         env:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
@@ -374,11 +343,12 @@ jobs:
             echo ""
             echo "First time? Enable Pages: Settings → Pages → Source = GitHub Actions"
           } >> "$GITHUB_STEP_SUMMARY"
-
   status:
     name: CI status
     runs-on: ubuntu-latest
-    needs: [test, report]
+    needs:
+      - test
+      - report
     if: always()
     steps:
       - name: Check outcomes
